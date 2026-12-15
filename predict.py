@@ -40,49 +40,107 @@ response = (
 
 data = response.data
 
-print("Jumlah data:", len(data))
+print("Jumlah data belum diproses:", len(data))
+
+if not data:
+    print("Tidak ada data baru untuk diproses.")
+    exit(0)
 
 # ==================================
 # PREDIKSI MACHINE LEARNING
 # ==================================
+
+berhasil = 0
+gagal = 0
 
 for row in data:
 
     sensor_id = row["id"]
     distance = row["distance"]
 
-    X_new = pd.DataFrame({
-        "distance": [distance]
-    })
-
-    prediction = model.predict(X_new)[0]
-
-    confidence = max(
-        model.predict_proba(X_new)[0]
-    )
-
-    processed_time = datetime.now(
-        timezone.utc
-    ).isoformat()
-
-    # Update hasil prediksi ke Supabase
-    result = (
-        supabase.table("sensor_data")
-        .update({
-            "prediction": str(prediction),
-            "confidence": float(confidence),
-            "processed_at": processed_time
+    try:
+        X_new = pd.DataFrame({
+            "distance": [distance]
         })
-        .eq("id", sensor_id)
-        .is_("processed_at", "null")
-        .execute()
-    )
 
-    print(
-        f"ID: {sensor_id} | "
-        f"Jarak: {distance} cm | "
-        f"AI: {prediction} | "
-        f"Confidence: {confidence:.2f}"
+        # Prediksi AI
+        prediction = model.predict(X_new)[0]
+
+        confidence = max(
+            model.predict_proba(X_new)[0]
+        )
+
+        processed_time = datetime.now(
+            timezone.utc
+        ).isoformat()
+
+        # ==================================
+        # SIMPAN HASIL KE SUPABASE
+        # ==================================
+
+        result = (
+            supabase.table("sensor_data")
+            .update({
+                "prediction": str(prediction),
+                "confidence": float(confidence),
+                "processed_at": processed_time
+            })
+            .eq("id", sensor_id)
+            .is_("processed_at", "null")
+            .select(
+                "id,prediction,confidence,processed_at"
+            )
+            .execute()
+        )
+
+        # ==================================
+        # VERIFIKASI PENYIMPANAN
+        # ==================================
+
+        if result.data:
+
+            berhasil += 1
+
+            saved = result.data[0]
+
+            print(
+                f"BERHASIL DISIMPAN | "
+                f"ID: {saved['id']} | "
+                f"Jarak: {distance} cm | "
+                f"AI: {saved['prediction']} | "
+                f"Confidence: {saved['confidence']:.2f}"
+            )
+
+        else:
+
+            gagal += 1
+
+            print(
+                f"GAGAL UPDATE | ID: {sensor_id} | "
+                "Tidak ada baris yang diperbarui."
+            )
+
+    except Exception as e:
+
+        gagal += 1
+
+        print(
+            f"ERROR | ID: {sensor_id} | {str(e)}"
+        )
+
+# ==================================
+# LAPORAN AKHIR
+# ==================================
+
+print("\n========== HASIL PROSES ==========")
+print("Total data       :", len(data))
+print("Berhasil disimpan:", berhasil)
+print("Gagal disimpan   :", gagal)
+print("=================================")
+
+if gagal > 0:
+    raise RuntimeError(
+        "Ada data yang gagal disimpan ke Supabase."
     )
 
 print("Proses Machine Learning selesai!")
