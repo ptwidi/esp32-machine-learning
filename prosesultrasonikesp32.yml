@@ -1,0 +1,30 @@
+
+name: ESP32 Machine Learning
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+
+  workflow_dispatch:
+
+jobs:
+  predict:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Mengambil Repository
+        uses: actions/checkout@v4
+
+      - name: Menyiapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instal Library
+        run: pip install -r requirements.txt
+
+      - name: Menjalankan Machine Learning
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: python predict.py
