@@ -1,0 +1,21 @@
+
+name: Tes Otomatis GitHub
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+jobs:
+  proses:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Mengambil kode
+        uses: actions/checkout@v4
+
+      - name: Menjalankan Python
+        run: |
+          echo "GitHub Actions berjalan!"
+          date -u
+          python --version
