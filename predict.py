@@ -1,8 +1,8 @@
 
 import os
+import time
 import joblib
 import pandas as pd
-import time
 
 from datetime import datetime, timezone
 from supabase import create_client
@@ -11,8 +11,11 @@ from supabase import create_client
 # KONEKSI SUPABASE
 # ==================================
 
-url = os.environ["SUPABASE_URL"]
-key = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+url = os.environ.get("SUPABASE_URL")
+key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+
+if not url or not key:
+    raise ValueError("SUPABASE_URL atau SUPABASE_SERVICE_ROLE_KEY belum diatur!")
 
 supabase = create_client(url, key)
 
@@ -21,36 +24,43 @@ print("Berhasil terhubung ke Supabase!")
 start_time = time.time()
 
 # ==================================
-# MEMUAT MODEL MACHINE LEARNING
+# MEMUAT MODEL
 # ==================================
 
 model = joblib.load("model_jarak.pkl")
 
-print("Model Random Forest berhasil dimuat!")
+print("Model berhasil dimuat!")
+print("Fitur model:", model.feature_names_in_)
+print("Kelas model:", model.classes_)
 
 # ==================================
 # MENGAMBIL DATA SENSOR
 # ==================================
 
-response = (
-    supabase.table("sensor_data")
-    .select("id,distance,processed_at")
-    .is_("processed_at", "null")
-    .order("id")
-    .limit(100)
-    .execute()
-)
+try:
+    response = (
+        supabase.table("sensor_data")
+        .select("id,distance,processed_at")
+        .is_("processed_at", "null")
+        .order("id")
+        .limit(100)
+        .execute()
+    )
 
-data = response.data
+    data = response.data
+
+except Exception as e:
+    print("GAGAL MENGAMBIL DATA:", repr(e))
+    raise
 
 print("Jumlah data ditemukan:", len(data))
 
 if not data:
-    print("Tidak ada data yang perlu diproses.")
-    exit(0)
+    print("Tidak ada data sensor yang menunggu prediksi.")
+    raise SystemExit(0)
 
 # ==================================
-# PREDIKSI DAN UPDATE SUPABASE
+# PREDIKSI DAN UPDATE
 # ==================================
 
 berhasil = 0
@@ -61,13 +71,20 @@ for row in data:
     sensor_id = row["id"]
     distance = row["distance"]
 
+    print("\nMemproses ID:", sensor_id)
+    print("Distance:", distance)
+
     try:
+
+        if distance is None:
+            raise ValueError("Distance bernilai NULL")
+
+        distance = float(distance)
 
         X_new = pd.DataFrame({
             "distance": [distance]
         })
 
-        # Prediksi AI
         prediction = model.predict(X_new)[0]
 
         confidence = float(
@@ -78,11 +95,11 @@ for row in data:
             timezone.utc
         ).isoformat()
 
-        print(
-            f"Mengirim UPDATE ID {sensor_id}..."
-        )
+        print("Hasil prediksi:", prediction)
+        print("Confidence:", confidence)
 
-        # UPDATE DAN MEMINTA DATA HASIL UPDATE
+        # UPDATE SUPABASE
+
         result = (
             supabase.table("sensor_data")
             .update({
@@ -96,55 +113,45 @@ for row in data:
             .execute()
         )
 
-        # VERIFIKASI
         if result.data:
 
             saved = result.data[0]
-
             berhasil += 1
 
-            print(
-                f"BERHASIL DISIMPAN | "
-                f"ID: {saved['id']} | "
-                f"Distance: {saved['distance']} | "
-                f"AI: {saved['prediction']} | "
-                f"Confidence: {saved['confidence']} | "
-                f"Processed: {saved['processed_at']}"
-            )
+            print("UPDATE BERHASIL!")
+            print("ID:", saved["id"])
+            print("Prediction:", saved["prediction"])
+            print("Confidence:", saved["confidence"])
+            print("Processed:", saved["processed_at"])
 
         else:
 
             gagal += 1
 
-            print(
-                f"UPDATE TIDAK MENGEMBALIKAN DATA | "
-                f"ID: {sensor_id}"
-            )
+            print("UPDATE TIDAK MENGUBAH DATA!")
+            print("Periksa ID, kondisi NULL, dan izin UPDATE.")
 
     except Exception as e:
 
         gagal += 1
 
-        print(
-            f"ERROR UPDATE ID {sensor_id}: {repr(e)}"
-        )
+        print("GAGAL MEMPROSES ID:", sensor_id)
+        print("DETAIL ERROR:", repr(e))
 
 # ==================================
-# LAPORAN AKHIR
+# LAPORAN
 # ==================================
 
 elapsed = time.time() - start_time
 
 print("\n========== HASIL PROSES ==========")
 print("Total data       :", len(data))
-print("Berhasil disimpan:", berhasil)
-print("Gagal disimpan   :", gagal)
+print("Berhasil         :", berhasil)
+print("Gagal            :", gagal)
 print("Waktu proses     :", round(elapsed, 2), "detik")
 print("==================================")
 
 if gagal > 0:
-    raise RuntimeError(
-        "Sebagian data gagal disimpan ke Supabase."
-    )
+    raise RuntimeError("Ada data yang gagal diproses!")
 
-print("Proses Machine Learning selesai!")
+print("Machine Learning selesai!")
